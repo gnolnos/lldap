@@ -1,0 +1,87 @@
+name: Publish Vietnamese image
+
+# Fork-only workflow: builds the Dockerfile (server + web UI from source) and
+# pushes the result to the GitHub Container Registry so the Vietnamese build
+# can be pulled on any host. It never runs on the upstream repository; the
+# upstream PR branch stays free of CI changes.
+
+on:
+  push:
+    branches:
+      - deploy-vi
+    paths-ignore:
+      - 'docs/**'
+      - 'example_configs/**'
+      - '*.md'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-vi-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-push:
+    name: Build and push ghcr.io/${{ github.repository }}:vi
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=vi
+            type=raw,value=vi-{{date 'YYYYMMDD'}}
+            type=sha,prefix=vi-sha-,format=short
+          labels: |
+            org.opencontainers.image.title=LLDAP (Vietnamese web UI)
+            org.opencontainers.image.description=LLDAP with a Vietnamese translation of the web UI
+
+      # The repository Dockerfile is fully self-contained: it compiles the
+      # server, the tools and the wasm frontend, then copies them into an
+      # alpine runtime image. No prebuilt artifacts are required.
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=vi-image
+          cache-to: type=gha,mode=max,scope=vi-image
+
+      - name: Summarize the published tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Published image"
+            echo ""
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
