@@ -75,6 +75,26 @@ RUN set -eux; \
 
 WORKDIR /app
 
+# Runtime user and data directory, mirroring the release images
+# (.github/workflows/Dockerfile.ci.alpine-base): docker-entrypoint.sh exits
+# unless /data is writable, and gosu needs $UID/$GID to drop privileges.
+ENV UID=1000
+ENV GID=1000
+ENV USER=lldap
+
+RUN set -x \
+    && addgroup -g $GID $USER \
+    && adduser \
+        --disabled-password \
+        --gecos "" \
+        --home /app \
+        --ingroup "$USER" \
+        --no-create-home \
+        --uid "$UID" \
+        "$USER" \
+    && mkdir -p /data \
+    && chown $USER:$USER /data
+
 COPY --from=builder /app/app/index_local.html app/index.html
 COPY --from=builder /app/app/static app/static
 COPY --from=builder /app/app/pkg app/pkg
@@ -90,6 +110,8 @@ RUN set -x \
 
 ENV LDAP_PORT=3890
 ENV HTTP_PORT=17170
+
+VOLUME ["/data"]
 
 EXPOSE ${LDAP_PORT} ${HTTP_PORT}
 
